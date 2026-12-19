@@ -1,7 +1,7 @@
 # <img src="assets/NSS-128x128.png" align="left" />Nefarius.Tools.WDKWhere
 
 [![.NET](https://github.com/nefarius/wdkwhere/actions/workflows/build.yml/badge.svg)](https://github.com/nefarius/wdkwhere/actions/workflows/build.yml)
-![Requirements](https://img.shields.io/badge/Requires-.NET%208.0-blue.svg)
+![Requirements](https://img.shields.io/badge/Requires-.NET%2010-blue.svg)
 [![Nuget](https://img.shields.io/nuget/v/Nefarius.Tools.WDKWhere)](https://www.nuget.org/packages/Nefarius.Tools.WDKWhere/)
 [![Nuget](https://img.shields.io/nuget/dt/Nefarius.Tools.WDKWhere)](https://www.nuget.org/packages/Nefarius.Tools.WDKWhere/)
 
@@ -22,6 +22,8 @@ alike, but why not use a nice language like C# and make it a dotnet tool instead
 
 ## Installation
 
+Requires Windows and .NET 10 or later. The tool prefers .NET 10 and can use .NET 11 when .NET 10 is unavailable.
+
 ```PowerShell
 dotnet tool install --global Nefarius.Tools.WDKWhere
 ```
@@ -35,7 +37,7 @@ To display the help text and see all available flags run either
 
 ### Basic usage
 
-Calling `wdkwhere` without arguments simply returns the `bin` directory for the latest local WDK version and the current
+Calling `wdkwhere` without arguments returns the newest installed SDK/WDK `bin` directory available for the current
 operating system architecture (most likely `X64`):
 
 ```PowerShell
@@ -43,6 +45,10 @@ PS C:\Users\Administrator> wdkwhere
 C:\Program Files (x86)\Windows Kits\10\Bin\10.0.22621.0\X64
 PS C:\Users\Administrator>
 ```
+
+Use `--build` to require an exact SDK version. For `--subdir Include`, `Lib`, and `Build`, the tool
+returns the version directory. For example, the `Lib` directory contains separate library families such as
+`um` and `ucrt`, each with its own architecture directories.
 
 ### Advanced usage
 
@@ -66,6 +72,12 @@ Number of files successfully Verified: 1
 Number of warnings: 0
 Number of errors: 0
 PS C:\Users\Administrator>
+```
+
+Place SDK selection options before the executable name. Everything after the name is passed to the executable.
+
+```PowerShell
+wdkwhere run --arch x64 signtool verify /?
 ```
 
 Both `stdout` and `stderr` of the invoked application are redirected to the current Terminal session and the exit code

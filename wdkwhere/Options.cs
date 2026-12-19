@@ -33,70 +33,49 @@ internal abstract class GlobalOptions
     [Option("subdir", HelpText = "The subdirectory within the SDK root.")]
     public SubDirectory SubDirectory { get; set; } = SubDirectory.Bin;
 
-    [Option("arch", HelpText = "The architecture within the subdirectory.")]
+    [Option("arch", HelpText = "The architecture (where the SDK subdirectory is organized by architecture).")]
     public Architecture Architecture { get; set; } = RuntimeInformation.OSArchitecture;
 
-    /// <summary>
-    ///     The computed absolute path.
-    /// </summary>
-    public string? AbsolutePath
+    public string ResolvePath()
     {
-        get
+        if (!OperatingSystem.IsWindows())
         {
-            if (!RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
-            {
-                throw new InvalidOperationException("This tool is only useful on Windows.");
-            }
-
-            RegistryKey? installedRoots =
-                Registry.LocalMachine.OpenSubKey(@"SOFTWARE\Microsoft\Windows Kits\Installed Roots");
-
-            if (installedRoots is null)
-            {
-                throw new InvalidOperationException("No installed root registry key found.");
-            }
-
-            string? kitsRoot10 = installedRoots.GetValue("KitsRoot10") as string;
-
-            if (string.IsNullOrEmpty(kitsRoot10))
-            {
-                throw new InvalidOperationException("KitsRoot10 registry value not found.");
-            }
-
-            List<Version> versions = installedRoots.GetSubKeyNames()
-                .Select(name => Version.TryParse(name, out Version? version) ? version : null)
-                .Where(v => v is not null)
-                .OrderByDescending(v => v)
-                .ToList()!;
-
-            if (versions.Count == 0)
-            {
-                throw new InvalidOperationException("No versions registry key found.");
-            }
-
-            Version? latestVersion = Build is null
-                ? versions.First()
-                : versions.SingleOrDefault(v => v == Build);
-
-            if (latestVersion is null)
-            {
-                throw new InvalidOperationException("No matching version found.");
-            }
-
-            string absolutePath = Path.Combine(
-                kitsRoot10,
-                SubDirectory.ToString(),
-                latestVersion.ToString(),
-                Architecture.ToString()
-            );
-
-            if (!Directory.Exists(absolutePath))
-            {
-                throw new InvalidOperationException($"Path {absolutePath} not found.");
-            }
-
-            return absolutePath;
+            throw new InvalidOperationException("This tool is only useful on Windows.");
         }
+
+        const string installedRootsPath = @"SOFTWARE\Microsoft\Windows Kits\Installed Roots";
+
+        using RegistryKey registry32 = RegistryKey.OpenBaseKey(RegistryHive.LocalMachine, RegistryView.Registry32);
+        using RegistryKey registry64 = RegistryKey.OpenBaseKey(RegistryHive.LocalMachine, RegistryView.Registry64);
+        using RegistryKey? installedRoots32 = registry32.OpenSubKey(installedRootsPath);
+        using RegistryKey? installedRoots64 = registry64.OpenSubKey(installedRootsPath);
+        string? kitsRoot10 = installedRoots32?.GetValue("KitsRoot10") as string
+            ?? installedRoots64?.GetValue("KitsRoot10") as string;
+
+        if (string.IsNullOrEmpty(kitsRoot10))
+        {
+            throw new InvalidOperationException("KitsRoot10 registry value not found.");
+        }
+
+        string subdirectory = Path.Combine(kitsRoot10, SubDirectory.ToString());
+        if (!Directory.Exists(subdirectory))
+        {
+            throw new InvalidOperationException($"Path {subdirectory} not found.");
+        }
+
+        string? path = Directory.EnumerateDirectories(subdirectory)
+            .Select(directory => (Directory: directory, Version: Version.TryParse(Path.GetFileName(directory),
+                out Version? version) ? version : null))
+            .Where(candidate => candidate.Version is not null && (Build is null || candidate.Version == Build))
+            .OrderByDescending(candidate => candidate.Version)
+            .Select(candidate => SubDirectory is SubDirectory.Include or SubDirectory.Lib or SubDirectory.Build
+                ? candidate.Directory
+                : Path.Combine(candidate.Directory, Architecture.ToString()))
+            .FirstOrDefault(Directory.Exists);
+
+        return path ?? throw new InvalidOperationException(Build is null
+            ? $"No installed SDK path found under {subdirectory} for {Architecture}."
+            : $"No installed SDK path found under {subdirectory} for build {Build} and {Architecture}.");
     }
 }
 
