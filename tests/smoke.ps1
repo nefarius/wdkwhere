@@ -1,14 +1,21 @@
 param(
     [string] $ToolDll = (Join-Path $PSScriptRoot '../bin/net10.0/wdkwhere.dll'),
+    [string] $ToolExe,
     [switch] $RequireSdk
 )
 
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $false
-$ToolDll = (Resolve-Path -LiteralPath $ToolDll).Path
+if ($ToolExe) {
+    $toolCommand = (Resolve-Path -LiteralPath $ToolExe).Path
+    $toolArguments = @()
+} else {
+    $toolCommand = 'dotnet'
+    $toolArguments = @((Resolve-Path -LiteralPath $ToolDll).Path)
+}
 
 function Invoke-Tool {
-    $output = & dotnet $ToolDll @args 2>&1 | Out-String
+    $output = & $toolCommand @toolArguments @args 2>&1 | Out-String
     [pscustomobject] @{ Output = $output.Trim(); ExitCode = $LASTEXITCODE }
 }
 

@@ -36,3 +36,58 @@ jobs:
       - name: Pack
         if: runner.os == 'Linux'
         run: dotnet pack -c Release --no-build
+
+  windows-dotnet-11:
+    name: Windows SDK smoke test (.NET 11 fallback)
+    runs-on: windows-2025
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Pack the .NET 10 tool
+        shell: pwsh
+        run: dotnet pack -c Release -o (Join-Path $env:RUNNER_TEMP 'wdkwhere-packages')
+
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        env:
+          DOTNET_INSTALL_DIR: ${{ runner.temp }}/dotnet-11-only
+        with:
+          dotnet-version: 11.0.x
+          skip-lts-prepass: true
+
+      - name: Install and smoke test with .NET 11 only
+        shell: pwsh
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          $env:DOTNET_ROOT_X64 = $env:DOTNET_ROOT
+          $dotnet = Join-Path $env:DOTNET_ROOT 'dotnet.exe'
+          $runtimes = & $dotnet --list-runtimes
+          $runtimes | Write-Host
+          if (!($runtimes -match '^Microsoft\.NETCore\.App 11\.') -or
+              ($runtimes -notmatch '^\S+ 11\.')) {
+              throw 'The isolated host must contain .NET 11 runtimes only.'
+          }
+
+          $packages = Join-Path $env:RUNNER_TEMP 'wdkwhere-packages'
+          $toolDir = Join-Path $env:RUNNER_TEMP 'wdkwhere-installed'
+          & $dotnet tool install Nefarius.Tools.WDKWhere --tool-path $toolDir --source $packages --prerelease
+
+          $tool = Join-Path $toolDir 'wdkwhere.exe'
+          $env:DOTNET_HOST_TRACE = '1'
+          $traceFile = Join-Path $env:RUNNER_TEMP 'wdkwhere-host-trace.txt'
+          $env:DOTNET_HOST_TRACEFILE = $traceFile
+          & $tool --version
+          $selectedRuntime = Select-String -LiteralPath $traceFile -Quiet -Pattern 'Chose FX version .*Microsoft\.NETCore\.App[\\/]11\.'
+          if (!$selectedRuntime) {
+              throw 'The installed tool did not select the .NET 11 runtime.'
+          }
+          Write-Host 'The installed tool selected .NET 11.'
+          Remove-Item Env:DOTNET_HOST_TRACE, Env:DOTNET_HOST_TRACEFILE
+
+          ./tests/smoke.ps1 -ToolExe $tool -RequireSdk

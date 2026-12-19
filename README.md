@@ -22,7 +22,7 @@ alike, but why not use a nice language like C# and make it a dotnet tool instead
 
 ## Installation
 
-Requires Windows and .NET 10 or later.
+Requires Windows and .NET 10 or later. The tool prefers .NET 10 and can use .NET 11 when .NET 10 is unavailable.
 
 ```PowerShell
 dotnet tool install --global Nefarius.Tools.WDKWhere
