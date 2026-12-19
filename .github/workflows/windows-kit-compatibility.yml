@@ -1,0 +1,60 @@
+name: Windows kit compatibility
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [master]
+    paths:
+      - '.github/workflows/windows-kit-compatibility.yml'
+      - 'tests/smoke.ps1'
+      - 'tests/windows-kit-compatibility.ps1'
+      - 'wdkwhere.sln'
+      - 'wdkwhere/**'
+  pull_request:
+    branches: [master]
+    paths: ['.github/workflows/windows-kit-compatibility.yml']
+
+permissions:
+  contents: read
+
+jobs:
+  compatibility:
+    name: Windows kit compatibility (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-2022
+            architecture: x64
+            older-build: '10.0.22621.0'
+            require-wdk: false
+          - os: windows-11-arm
+            architecture: arm64
+            older-build: ''
+            require-wdk: true
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Build
+        run: dotnet build -c Release
+
+      - name: Smoke test
+        shell: pwsh
+        run: ./tests/smoke.ps1 -RequireSdk
+
+      - name: Check kit discovery
+        shell: pwsh
+        env:
+          EXPECTED_ARCHITECTURE: ${{ matrix.architecture }}
+          OLDER_BUILD: ${{ matrix.older-build }}
+          REQUIRE_WDK: ${{ matrix.require-wdk }}
+        run: |
+          ./tests/windows-kit-compatibility.ps1 -ExpectedArchitecture $env:EXPECTED_ARCHITECTURE -OlderBuild $env:OLDER_BUILD -RequireWdk:($env:REQUIRE_WDK -eq 'true')
