@@ -30,7 +30,8 @@ if (!$RequireSdk) {
     if ($result.ExitCode -ne 1 -or $result.Output -notmatch $expectedError) {
         throw "Expected SDK discovery to fail. $($result.Output)"
     }
-    return
+    Write-Host 'CLI smoke tests passed without a Windows SDK.'
+    exit 0
 }
 
 $sdkBin = $result.Output
@@ -66,3 +67,6 @@ $result = Invoke-Tool run --arch $architecture signtool @childArguments
 if ($result.ExitCode -ne $expectedExitCode -or $result.Output -ne $expected) {
     throw "SignTool output or exit code changed when invoked through wdkwhere. $($result.Output)"
 }
+
+Write-Host "Windows SDK smoke tests passed for build $build ($architecture)."
+exit 0
