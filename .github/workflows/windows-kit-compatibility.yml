@@ -10,9 +10,6 @@ on:
       - 'tests/windows-kit-compatibility.ps1'
       - 'wdkwhere.sln'
       - 'wdkwhere/**'
-  pull_request:
-    branches: [master]
-    paths: ['.github/workflows/windows-kit-compatibility.yml']
 
 permissions:
   contents: read
