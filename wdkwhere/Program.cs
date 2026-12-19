@@ -4,78 +4,105 @@ using CommandLine;
 
 using Nefarius.Tools.WDKWhere;
 
-Parser parser = new(with =>
+using StringWriter helpText = new();
+using Parser parser = new(settings =>
 {
-    with.HelpWriter = Console.Out;
-    with.IgnoreUnknownArguments = true;
+    settings.HelpWriter = helpText;
+    settings.CaseInsensitiveEnumValues = true;
 });
 
-ParserResult<object>? parserResult = parser.ParseArguments<QueryOptions, RunOptions, OpenOptions>(args);
+int commandArgumentStart = args.Length;
+if (args.Length > 0 && args[0] == "run")
+{
+    // Only the arguments through the filename belong to wdkwhere.
+    for (int i = 1; i < args.Length; i++)
+    {
+        if (!args[i].StartsWith('-'))
+        {
+            commandArgumentStart = i + 1;
+            break;
+        }
+
+        if (args[i] is "--build" or "--subdir" or "--arch" &&
+            i + 1 < args.Length && !args[i + 1].StartsWith('-'))
+        {
+            i++;
+        }
+    }
+}
 
 try
 {
-    // First check global options
-    await parserResult
-        .WithParsed<QueryOptions>(opts =>
+    ParserResult<object> parsed = parser.ParseArguments<QueryOptions, RunOptions, OpenOptions>(
+        args[..commandArgumentStart]);
+
+    switch (parsed)
+    {
+        case NotParsed<object> failed:
         {
-            Console.WriteLine(opts.AbsolutePath);
-        })
-        .WithParsedAsync<RunOptions>(async opts =>
+            bool informational = failed.Errors.All(error =>
+                error is HelpRequestedError or HelpVerbRequestedError or VersionRequestedError);
+            TextWriter output = informational ? Console.Out : Console.Error;
+            output.Write(helpText.ToString());
+            return informational ? 0 : 1;
+        }
+
+        case Parsed<object> { Value: QueryOptions options }:
+            Console.WriteLine(options.ResolvePath());
+            return 0;
+
+        case Parsed<object> { Value: RunOptions options }:
         {
-            if (string.IsNullOrEmpty(opts.AbsolutePath))
+            string sdkPath = options.ResolvePath();
+            string filename = Path.HasExtension(options.Filename) ? options.Filename : $"{options.Filename}.exe";
+            if (Path.IsPathRooted(filename))
             {
-                throw new InvalidOperationException("Missing absolute path.");
+                throw new InvalidOperationException("The command filename must be relative to the SDK directory.");
             }
 
-            string commandPath = Path.Combine(opts.AbsolutePath, opts.Filename);
-
-            if (!Path.HasExtension(commandPath))
+            string commandPath = Path.GetFullPath(filename, sdkPath);
+            string relativePath = Path.GetRelativePath(sdkPath, commandPath);
+            if (relativePath == ".." || relativePath.StartsWith($"..{Path.DirectorySeparatorChar}",
+                    StringComparison.Ordinal))
             {
-                commandPath = $"{commandPath}.exe";
+                throw new InvalidOperationException("The command filename must stay within the SDK directory.");
             }
 
             if (!File.Exists(commandPath))
             {
-                Console.Error.WriteLine($"Path {commandPath} for command not found.");
-                return;
+                throw new InvalidOperationException($"Path {commandPath} for command not found.");
             }
 
-            string[] originalArgs = Environment.GetCommandLineArgs();
-            string[] runCmdArgs = originalArgs.Skip(3).ToArray();
+            using Stream stdOut = Console.OpenStandardOutput();
+            using Stream stdErr = Console.OpenStandardError();
 
-            await using Stream stdOut = Console.OpenStandardOutput();
-            await using Stream stdErr = Console.OpenStandardError();
+            Command command = Cli.Wrap(commandPath)
+                                  .WithValidation(CommandResultValidation.None)
+                                  .WithWorkingDirectory(Directory.GetCurrentDirectory())
+                                  .WithArguments(args[commandArgumentStart..])
+                              | (stdOut, stdErr);
 
-            Command cmd = Cli.Wrap(commandPath)
-                              .WithValidation(CommandResultValidation.None)
-                              .WithWorkingDirectory(Directory.GetCurrentDirectory())
-                          | (stdOut, stdErr);
-
-            if (runCmdArgs.Length != 0)
-            {
-                cmd = cmd.WithArguments(runCmdArgs);
-            }
-
-            CommandResult result = await cmd.ExecuteAsync();
-
-            Environment.Exit(result.ExitCode);
-        });
-
-    await parserResult.WithParsedAsync<OpenOptions>(async options =>
-    {
-        if (string.IsNullOrEmpty(options.AbsolutePath))
-        {
-            throw new InvalidOperationException("Missing absolute path.");
+            CommandResult result = await command.ExecuteAsync();
+            return result.ExitCode;
         }
 
-        await Cli.Wrap("explorer")
-            .WithValidation(CommandResultValidation.None)
-            .WithArguments(options.AbsolutePath)
-            .ExecuteAsync();
-    });
+        case Parsed<object> { Value: OpenOptions options }:
+        {
+            string sdkPath = options.ResolvePath();
+            string explorer = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "explorer.exe");
+            await Cli.Wrap(explorer)
+                .WithValidation(CommandResultValidation.None)
+                .WithArguments([sdkPath])
+                .ExecuteAsync();
+            return 0;
+        }
+
+        default:
+            throw new InvalidOperationException("Unrecognized command.");
+    }
 }
 catch (Exception ex)
 {
     Console.Error.WriteLine($"Error: {ex.Message}");
-    Environment.Exit(1);
+    return 1;
 }

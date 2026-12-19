@@ -2,7 +2,7 @@
 
     <PropertyGroup>
         <OutputType>Exe</OutputType>
-        <TargetFramework>net8.0</TargetFramework>
+        <TargetFramework>net10.0</TargetFramework>
         <ImplicitUsings>enable</ImplicitUsings>
         <Nullable>enable</Nullable>
         <RootNamespace>Nefarius.Tools.WDKWhere</RootNamespace>
@@ -16,11 +16,11 @@
     </PropertyGroup>
 
     <ItemGroup>
-        <None Include="$(SolutionDir)assets\NSS-128x128.png">
+        <None Include="../assets/NSS-128x128.png">
             <Pack>True</Pack>
             <PackagePath></PackagePath>
         </None>
-        <None Include="$(SolutionDir)README.md" Pack="true" PackagePath="\"/>
+        <None Include="../README.md" Pack="true" PackagePath="\"/>
     </ItemGroup>
 
     <PropertyGroup>
@@ -30,8 +30,6 @@
         <Copyright>(C) 2024-2025 Benjamin Höglinger-Stelzer</Copyright>
         <Description>Scripting utility to find the Windows SDK/WDK installation path.</Description>
         <PackageProjectUrl>https://github.com/nefarius/wdkwhere</PackageProjectUrl>
-        <PackageIcon>favicon.png</PackageIcon>
-        <PackageIconUrl/>
         <RepositoryUrl>https://github.com/nefarius/wdkwhere</RepositoryUrl>
         <ToolCommandName>wdkwhere</ToolCommandName>
         <PackAsTool>true</PackAsTool>
