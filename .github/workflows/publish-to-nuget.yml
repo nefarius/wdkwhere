@@ -1,12 +1,15 @@
-name: Publish Nuget Package
+name: Publish release
 
 on:
   push:
     tags:
       - v*
 
+concurrency:
+  group: release-${{ github.ref }}
+
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   deploy:
@@ -25,10 +28,43 @@ jobs:
         run: |
           sed -i 's/# <img[^>]*>/# /' README.md
 
-      - name: Make Nuget Packages
-        run: dotnet pack -c Release
+      - name: Pack NuGet packages
+        run: dotnet pack -c Release -o artifacts
 
-      - name: Publish To Nuget
-        run: dotnet nuget push bin/*.nupkg --api-key "$NUGET_AUTH_TOKEN" --source https://api.nuget.org/v3/index.json
+      - name: Publish to NuGet
+        run: dotnet nuget push artifacts/*.nupkg --api-key "$NUGET_AUTH_TOKEN" --source https://api.nuget.org/v3/index.json --skip-duplicate
         env:
           NUGET_AUTH_TOKEN: ${{ secrets.NUGET_API_KEY }}
+
+      - name: Publish GitHub release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ github.ref_name }}
+        run: |
+          if release=$(gh release view "$RELEASE_TAG" --json isDraft,assets 2>/dev/null); then
+            if [[ $(jq -r '.isDraft' <<< "$release") == false ]]; then
+              echo "GitHub release $RELEASE_TAG is already published."
+              exit 0
+            fi
+          else
+            prerelease=false
+            if [[ "${RELEASE_TAG%%+*}" == *-* ]]; then
+              prerelease=true
+            fi
+            gh release create "$RELEASE_TAG" --verify-tag --generate-notes --draft --prerelease="$prerelease"
+            release='{"assets":[]}'
+          fi
+
+          for asset in artifacts/*.nupkg artifacts/*.snupkg; do
+            name=$(basename "$asset")
+            state=$(jq -r --arg name "$name" '.assets[]? | select(.name == $name) | .state' <<< "$release")
+            case "$state" in
+              uploaded) continue ;;
+              starter) gh release upload "$RELEASE_TAG" "$asset" --clobber ;;
+              '') gh release upload "$RELEASE_TAG" "$asset" ;;
+              *) echo "Unexpected status '$state' for release asset $name." >&2; exit 1 ;;
+            esac
+          done
+
+          gh release edit "$RELEASE_TAG" --draft=false --verify-tag
